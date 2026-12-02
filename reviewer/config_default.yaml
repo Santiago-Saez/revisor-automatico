@@ -1,0 +1,34 @@
+checklist:
+  logica:
+    enabled: true
+    description: "Errores de lógica: excepciones silenciadas, comparaciones incorrectas, mutables por defecto, off-by-one"
+  casos_limite:
+    enabled: true
+    description: "Casos límite: índices sin comprobar, divisiones, None, listas vacías, conversiones"
+  concurrencia:
+    enabled: true
+    description: "Concurrencia: estado global mutable, threads sin lock, async sin await"
+  seguridad:
+    enabled: true
+    description: "Seguridad: eval/exec, shell=True, pickle, secretos hardcodeados, SQL injection, verify=False"
+  tests:
+    enabled: true
+    description: "Tests que faltan: fichero fuente cambiado sin test correspondiente"
+
+filtros:
+  severidad_minima: "media"   # baja | media | alta
+  confianza_minima: 0.6
+  excluir_estilo: true        # nunca reportar estilo/formato (lo cubre el linter)
+  excluir_patrones:
+    - "**/package-lock.json"
+    - "**/poetry.lock"
+    - "**/*.min.js"
+    - "**/migrations/**"
+
+contexto:
+  lineas_extra: 5             # líneas extra alrededor del hunk si no se detecta función
+  funcion_completa: true      # traer la función tocada completa (Python vía AST)
+
+salida:
+  formato: "markdown"         # markdown | json
+  fail_on: "alta"             # severidad que hace salir con código 1 (para CI)
