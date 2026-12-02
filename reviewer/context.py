@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import ast
+import io
 import subprocess
+import tokenize
 from dataclasses import dataclass
 
 
@@ -60,3 +62,25 @@ def expand_context(path: str, lineno: int, extra: int = 5) -> tuple[str, int, in
     s = max(1, lineno - extra)
     e = min(len(lines), lineno + extra)
     return "\n".join(lines[s - 1 : e]), s, e
+
+
+def regiones_string_multilinea(path: str) -> tuple[set[int], set[int]]:
+    """(líneas interiores, líneas de apertura) de strings multilínea (.py).
+
+    El código aparente dentro de esos strings (p. ej. un diff de ejemplo con
+    `/` o `verify=False` en un test) no es código real: se excluye del análisis.
+    """
+    if not path.endswith(".py"):
+        return set(), set()
+    try:
+        with open(path, "rb") as f:
+            toks = tokenize.tokenize(f.readline)
+            dentro: set[int] = set()
+            aperturas: set[int] = set()
+            for t in toks:
+                if t.type == tokenize.STRING and t.end[0] > t.start[0]:
+                    aperturas.add(t.start[0])
+                    dentro.update(range(t.start[0] + 1, t.end[0] + 1))
+            return dentro, aperturas
+    except (OSError, SyntaxError, tokenize.TokenError, IndentationError):
+        return set(), set()

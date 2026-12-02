@@ -68,3 +68,17 @@ def test_parse_diff_lineas_anadidas():
         "+new1\n"
         "+new2\n")
     assert files[0].hunks[0].added_lines == [(2, "new1"), (3, "new2")]
+
+
+def test_string_una_linea_no_es_codigo():
+    # `eval(` dentro de un literal no debe contar
+    assert checks.check_seguridad('    x = "r = eval(u)"') == []
+
+
+def test_multilinea_no_es_codigo(tmp_path):
+    from reviewer.context import regiones_string_multilinea
+
+    p = tmp_path / "fix.py"
+    p.write_text('diff = """\n+ a / b\n+ verify=False\n"""\nreal = a / b\n')
+    dentro, aperturas = regiones_string_multilinea(str(p))
+    assert dentro == {2, 3, 4} and aperturas == {1}  # la línea con código real queda fuera

@@ -66,6 +66,23 @@ def get_diff(base: str = "main", staged: bool = False) -> str:
         raise RuntimeError(f"No se pudo obtener git diff (base={base}): {last_err}")
 
 
+def get_diff_range(spec: str) -> str:
+    """Diff de un rango explícito (`HEAD~3..HEAD`, `main~1..main`, ...)."""
+    r = subprocess.run(
+        ["git", "diff", spec, "--unified=3", "--no-color"],
+        capture_output=True, text=True,
+    )
+    if r.returncode != 0:
+        raise RuntimeError(f"Rango inválido ({spec}): {r.stderr.strip()}")
+    return r.stdout
+
+
+def current_branch() -> str:
+    r = subprocess.run(["git", "branch", "--show-current"],
+                       capture_output=True, text=True)
+    return r.stdout.strip() or "HEAD"
+
+
 HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 DIFF_RE = re.compile(r"^diff --git a/(.*?) b/(.*?)\s*$")
 

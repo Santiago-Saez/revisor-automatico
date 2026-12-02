@@ -32,7 +32,7 @@ def _has(pattern: str, code: str) -> bool:
 def check_logica(line: str, func_src: str) -> list[tuple[str, str, str, float]]:
     """-> [(titulo, explicacion, severidad, confianza)]"""
     out = []
-    s = line.strip()
+    s = sin_strings(line.strip())
     # `except: pass` en una línea (raro) o partido en dos líneas (lo habitual)
     if re.search(r"except\s*(Exception)?\s*:\s*pass\b", s):
         out.append(("Excepción silenciada",
@@ -51,7 +51,7 @@ def check_logica(line: str, func_src: str) -> list[tuple[str, str, str, float]]:
                     "Usar `== True/False` falla con truthy values (1, 'x', numpy.bool_). "
                     "Preferir `if cond:` / `if not cond:` o `is True` si el tipo importa.",
                     "media", 0.85))
-    if re.search(r"def\s+\w+\(.*=\s*(\[\]|\{\})", func_src) and re.search(r"=\s*(\[\]|\{\})", s):
+    if re.search(r"def\s+\w+\s*\([^)]*=\s*(\[\]|\{\})", s):
         out.append(("Argumento mutable por defecto",
                     "La lista/dict por defecto se comparte entre llamadas y acumula estado. "
                     "Usar `None` y crear dentro: `def f(x=None): x = x or []`.",
@@ -74,7 +74,7 @@ def check_logica(line: str, func_src: str) -> list[tuple[str, str, str, float]]:
 
 def check_casos_limite(line: str, func_src: str) -> list[tuple[str, str, str, float]]:
     out = []
-    s = line.strip()
+    s = sin_strings(line.strip())
     # [0] encadenado (job["steps"][0]) o directo: `]`/`"` antes de `[` también vale
     if re.search(r"\[\s*0\s*\]", s):
         if not re.search(r"if\s+.*:.*|try\s*:| or \[\]| if \w+", func_src.split(s)[0][-200:]):
@@ -100,7 +100,7 @@ def check_casos_limite(line: str, func_src: str) -> list[tuple[str, str, str, fl
     if re.search(r"\w+\.split\(\)\[|\.strip\(\)", s):
         pass
     # key/index access sin .get / try en dicts
-    if re.search(r"\w+\[['\"][^'\"]+['\"]\]", s):
+    if re.search(r"\w+\[['\"][^'\"]*['\"]\]", s):
         if not re.search(r"\.get\(|\bin\s+\w+|try\s*:|KeyError", func_src):
             out.append(("Acceso a dict sin `.get` ni guarda",
                         "Acceso directo `d[k]` lanza `KeyError` si falta la clave. "
@@ -111,7 +111,7 @@ def check_casos_limite(line: str, func_src: str) -> list[tuple[str, str, str, fl
 
 def check_concurrencia(line: str, func_src: str) -> list[tuple[str, str, str, float]]:
     out = []
-    s = line.strip()
+    s = sin_strings(line.strip())
     if re.search(r"global\s+\w+", s):
         out.append(("Estado global mutable",
                     "`global` + escritura desde varias hebras/requests produce carreras. "
@@ -141,7 +141,8 @@ def check_concurrencia(line: str, func_src: str) -> list[tuple[str, str, str, fl
 
 def check_seguridad(line: str) -> list[tuple[str, str, str, float]]:
     out = []
-    s = line.strip()
+    s = sin_strings(line.strip())
+    raw = line.strip()  # secreto y SQL viven dentro de strings: se miran en crudo
     if re.search(r"\beval\s*\(|\bexec\s*\(", s):
         out.append(("`eval/exec` con entrada potencialmente externa",
                     "Ejecución arbitraria de código: RCE si la entrada es controlable. "
@@ -157,7 +158,7 @@ def check_seguridad(line: str) -> list[tuple[str, str, str, float]]:
                     "`shell=True/os.system` con interpolación permite inyección de comandos. "
                     "Usar lista de args sin shell y validar la entrada.",
                     "alta", 0.85))
-    if re.search(r"(password|passwd|secret|api[_-]?key|token)\s*=\s*['\"][^'\"]+['\"]", s, re.I):
+    if re.search(r"(password|passwd|secret|api[_-]?key|token)\s*=\s*['\"][^'\"]+['\"]", raw, re.I):
         out.append(("Secreto hardcodeado",
                     "Credencial en el código: queda en git para siempre. "
                     "Mover a variable de entorno/secret manager y rotar.",
@@ -167,7 +168,7 @@ def check_seguridad(line: str) -> list[tuple[str, str, str, float]]:
                     "`verify=False` expone a MITM. Activar verificación o pinnear CA.",
                     "alta", 0.9))
     if re.search(r"f['\"]SELECT|f['\"]INSERT|f['\"]UPDATE|f['\"]DELETE|%s.*%|"
-                 r"\.format\(.*\)\s*$", s, re.I) and re.search(r"SELECT|INSERT|UPDATE|DELETE|execute\s*\(", s, re.I):
+                 r"\.format\(.*\)\s*$", raw, re.I) and re.search(r"SELECT|INSERT|UPDATE|DELETE|execute\s*\(", raw, re.I):
         out.append(("Posible inyección SQL",
                     "SQL construido por interpolación. Usar consultas parametrizadas.",
                     "alta", 0.75))
@@ -188,3 +189,14 @@ def check_tests(path: str) -> tuple[str, str, str, float] | None:
 
 
 CATEGORIAS = ("logica", "casos_limite", "concurrencia", "seguridad", "tests")
+
+
+def sin_strings(line: str) -> str:
+    """Devuelve la línea con el contenido de literales '...'/"..." vaciado.
+
+    Evita confundir código dentro de strings (p. ej. fixtures de tests como
+    `"r = eval(u)"`) con código real. No toca el código fuera de strings.
+    """
+    out = re.sub(r"'(?:\\.|[^'\\])*'", "''", line)
+    out = re.sub(r'"(?:\\.|[^"\\])*"', '""', out)
+    return out

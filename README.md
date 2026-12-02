@@ -7,9 +7,11 @@ Revisa la rama actual contra `main`: analiza por fichero, expande cada cambio a 
 
 ```bash
 pip install -r requirements.txt
-python -m reviewer.cli --base main
-python -m reviewer.cli --base main --format json --fail-on alta
-python -m reviewer.cli --diff-file /tmp/cambio.diff   # sin git
+python3 -m reviewer.cli --base main                  # rama actual vs main (flujo con ramas)
+python3 -m reviewer.cli --last 3                     # últimos 3 commits (todo en main)
+python3 -m reviewer.cli --range HEAD~3..HEAD         # rango explícito
+python3 -m reviewer.cli --diff-file /tmp/cambio.diff # sin git
+python3 -m reviewer.cli --base main --format json --fail-on alta
 ```
 
 ## Checklist (`reviewer/config_default.yaml`)

@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import fnmatch
+import re
 
 import yaml
 
 from . import checks
-from .checks import Finding
-from .context import expand_context
+from .checks import Finding, sin_strings
+from .context import expand_context, regiones_string_multilinea
 from .diff import FileDiff, parse_diff
 
 SEV_ORDER = {"baja": 0, "media": 1, "alta": 2}
@@ -64,25 +65,35 @@ def review_diff(diff_text: str, config: dict) -> list[Finding]:
             continue
         if not _es_fuente(f.path):
             continue
+        en_string, aperturas = regiones_string_multilinea(f.path)
         for hunk in f.hunks:
             for lineno, contenido in hunk.added_lines:
                 if not contenido.strip() or contenido.strip().startswith(("#", "//")):
                     continue
+                if lineno in en_string:
+                    continue  # dentro de docstring/fixture: no es código real
+                code = contenido
+                if lineno in aperturas:
+                    # la línea abre un multilínea: solo vale lo previo a `"""/'''`
+                    code = re.split(r'"""|' + "'''", sin_strings(contenido), maxsplit=1)[0]
+                    if not code.strip():
+                        continue
                 func_src, _, _ = expand_context(f.path, lineno, extra)
                 base = func_src if func_src else contenido
+                match_src = sin_strings(base)  # las guardas dentro de strings no cuentan
 
                 candidatos: list[tuple[str, tuple]] = []
                 if "logica" in enabled:
-                    for r in checks.check_logica(contenido, base):
+                    for r in checks.check_logica(code, match_src):
                         candidatos.append(("logica", r))
                 if "casos_limite" in enabled:
-                    for r in checks.check_casos_limite(contenido, base):
+                    for r in checks.check_casos_limite(code, match_src):
                         candidatos.append(("casos_limite", r))
                 if "concurrencia" in enabled:
-                    for r in checks.check_concurrencia(contenido, base):
+                    for r in checks.check_concurrencia(code, match_src):
                         candidatos.append(("concurrencia", r))
                 if "seguridad" in enabled:
-                    for r in checks.check_seguridad(contenido):
+                    for r in checks.check_seguridad(code):
                         candidatos.append(("seguridad", r))
 
                 for cat, (titulo, expl, sev, conf) in candidatos:
