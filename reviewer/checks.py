@@ -74,17 +74,22 @@ def check_logica(line: str, func_src: str) -> list[tuple[str, str, str, float]]:
 
 def check_casos_limite(line: str, func_src: str) -> list[tuple[str, str, str, float]]:
     out = []
-    s = sin_strings(line.strip())
-    # [0] encadenado (job["steps"][0]) o directo: `]`/`"` antes de `[` también vale
-    if re.search(r"\[\s*0\s*\]", s):
+    raw = line.strip()
+    s = sin_strings(raw)
+    # [0] encadenado (job["steps"][0]) o directo: `]`/`"` antes de `[` también vale.
+    # Se excluye `.split(...)[0]`: split nunca devuelve lista vacía.
+    if re.search(r"\[\s*0\s*\]", s) and not re.search(
+            r"\.split\s*\(.*\)\s*\[\s*0\s*\]", s):
         if not re.search(r"if\s+.*:.*|try\s*:| or \[\]| if \w+", func_src.split(s)[0][-200:]):
             if not re.search(r"if\s*\([^)]*len|if\s+\w+\s*:|if\s+len\(|try\s*:|\blen\s*\(\s*\w+\s*\)\s*>\s*0", func_src):
                 out.append(("Acceso a [0] sin comprobar vacío",
                             "Si la lista viene vacía lanza `IndexError`. "
                             "Comprobar `if items:` o manejar el caso vacío.",
                             "media", 0.7))
-    # división: cualquier `/ expr` sin guarda de cero en la función (ignora URLs)
-    if "://" not in s and re.search(r"/\s*(?=[A-Za-z0-9_(\['\"])", s) and not s.strip().startswith("#"):
+    # división: cualquier `/ expr` sin guarda de cero en la función (ignora URLs
+    # y el operador `/` de pathlib: `tmp_path / "f.py"` une rutas, no divide)
+    if ("://" not in s and not re.search(r"/\s*['\"]|['\"]\s*/", raw)
+            and re.search(r"/\s*(?=[A-Za-z0-9_(\['\"])", s) and not s.strip().startswith("#")):
         if not re.search(r"!=\s*0|>\s*0|ZeroDivision|try\s*:| or 0\b|if\s+\w+", func_src):
             out.append(("División sin guarda de cero",
                         "El divisor podría ser 0 y lanzar `ZeroDivisionError`. "

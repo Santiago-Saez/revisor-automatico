@@ -75,6 +75,21 @@ def test_string_una_linea_no_es_codigo():
     assert checks.check_seguridad('    x = "r = eval(u)"') == []
 
 
+def test_pathlib_no_es_division():
+    # `tmp_path / "f.py"` une rutas, no divide
+    func = "def t(p):\n    q = tmp_path / \"f.py\"\n    return q"
+    out = checks.check_casos_limite('    q = tmp_path / "f.py"', func)
+    assert all(t != "División sin guarda de cero" for t, *_ in out)
+
+
+def test_split_cero_es_seguro():
+    # str.split / re.split nunca devuelven lista vacía: [0] no puede fallar
+    func = "def c(s):\n    a = re.split(r'x', s, maxsplit=1)[0]\n    return a"
+    out = checks.check_casos_limite(
+        "    a = re.split(r'x', s, maxsplit=1)[0]", func)
+    assert all(t != "Acceso a [0] sin comprobar vacío" for t, *_ in out)
+
+
 def test_multilinea_no_es_codigo(tmp_path):
     from reviewer.context import regiones_string_multilinea
 
