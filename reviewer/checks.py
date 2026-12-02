@@ -33,14 +33,19 @@ def check_logica(line: str, func_src: str) -> list[tuple[str, str, str, float]]:
     """-> [(titulo, explicacion, severidad, confianza)]"""
     out = []
     s = line.strip()
-    if re.search(r"except\s*(Exception)?\s*:\s*pass\b", s) or s == "except: pass":
+    # `except: pass` en una línea (raro) o partido en dos líneas (lo habitual)
+    if re.search(r"except\s*(Exception)?\s*:\s*pass\b", s):
         out.append(("Excepción silenciada",
                     "El `except: pass` oculta errores de lógica y hace el fallo invisible. "
                     "Registra/loguea o relanza, o captura la excepción concreta.",
                     "alta", 0.9))
-    if re.search(r"except\s*:|except\s+Exception\s*:", s) and "pass" in func_src:
-        # variante ya cubierta arriba de forma estricta; esta es más laxa
-        pass
+    elif re.match(r"except\s*(Exception)?\s*:\s*(#.*)?$", s):
+        if re.search(r"except\s*(Exception)?\s*:\s*(#.*)?\n\s*pass\b", func_src):
+            out.append(("Excepción silenciada",
+                        "El bloque `except:` solo hace `pass`: oculta errores de lógica "
+                        "y hace el fallo invisible. "
+                        "Registra/loguea o relanza, o captura la excepción concreta.",
+                        "alta", 0.9))
     if re.match(r".*==\s*True\b|.*==\s*False\b|.*!=\s*True\b|.*!=\s*False\b", s):
         out.append(("Comparación redundante/frágil con booleano",
                     "Usar `== True/False` falla con truthy values (1, 'x', numpy.bool_). "
@@ -70,20 +75,22 @@ def check_logica(line: str, func_src: str) -> list[tuple[str, str, str, float]]:
 def check_casos_limite(line: str, func_src: str) -> list[tuple[str, str, str, float]]:
     out = []
     s = line.strip()
-    if re.search(r"\w+\[\s*0\s*\]", s) and "if" not in func_src.split(s)[0][-200:].lower():
-        # heurística simple: index [0] sin guarda visible en la función
-        if not re.search(r"if\s+(not\s+)?\w+\s*:|if\s+len\(|if\s+\w+\s*!=\s*\[\]|try\s*:", func_src):
-            out.append(("Acceso a [0] sin comprobar vacío",
-                        "Si la lista viene vacía lanza `IndexError`. "
-                        "Comprobar `if items:` o manejar el caso vacío.",
-                        "media", 0.7))
-    if re.search(r"/\s*\w+\s*$|/\s*\w+\s*[),]", s) and "if" in func_src:
-        if not re.search(r"!=\s*0|>\s*0|ZeroDivision|try\s*:", func_src):
+    # [0] encadenado (job["steps"][0]) o directo: `]`/`"` antes de `[` también vale
+    if re.search(r"\[\s*0\s*\]", s):
+        if not re.search(r"if\s+.*:.*|try\s*:| or \[\]| if \w+", func_src.split(s)[0][-200:]):
+            if not re.search(r"if\s*\([^)]*len|if\s+\w+\s*:|if\s+len\(|try\s*:|\blen\s*\(\s*\w+\s*\)\s*>\s*0", func_src):
+                out.append(("Acceso a [0] sin comprobar vacío",
+                            "Si la lista viene vacía lanza `IndexError`. "
+                            "Comprobar `if items:` o manejar el caso vacío.",
+                            "media", 0.7))
+    # división: cualquier `/ expr` sin guarda de cero en la función (ignora URLs)
+    if "://" not in s and re.search(r"/\s*(?=[A-Za-z0-9_(\['\"])", s) and not s.strip().startswith("#"):
+        if not re.search(r"!=\s*0|>\s*0|ZeroDivision|try\s*:| or 0\b|if\s+\w+", func_src):
             out.append(("División sin guarda de cero",
                         "El divisor podría ser 0 y lanzar `ZeroDivisionError`. "
                         "Validar antes o capturar la excepción.",
                         "media", 0.65))
-    if re.search(r"int\(\w+\)|float\(\w+\)", s) and not re.search(r"try\s*:|isdigit|isnumeric", func_src):
+    if re.search(r"\bint\s*\(\w|float\s*\(\w", s) and not re.search(r"try\s*:|isdigit|isnumeric", func_src):
         out.append(("Conversión numérica sin validar entrada",
                     "`int()/float()` lanza `ValueError` con entrada no numérica/None. "
                     "Validar o envolver en try/except.",
@@ -93,8 +100,8 @@ def check_casos_limite(line: str, func_src: str) -> list[tuple[str, str, str, fl
     if re.search(r"\w+\.split\(\)\[|\.strip\(\)", s):
         pass
     # key/index access sin .get / try en dicts
-    if re.search(r"\w+\[['\"][^'\"]+['\"]\]", s) and "dict" in func_src.lower():
-        if not re.search(r"\.get\(|in\s+\w+|try\s*:|KeyError", func_src):
+    if re.search(r"\w+\[['\"][^'\"]+['\"]\]", s):
+        if not re.search(r"\.get\(|\bin\s+\w+|try\s*:|KeyError", func_src):
             out.append(("Acceso a dict sin `.get` ni guarda",
                         "Acceso directo `d[k]` lanza `KeyError` si falta la clave. "
                         "Usar `.get(k)` con default o comprobar pertenencia.",
